@@ -1,0 +1,5 @@
+[package]
+name = "vocom-core"
+version = "0.1.0"
+edition = "2021"
+description = "Portable voice pipeline orchestration core — depends on nothing (SPEC.md §2)"

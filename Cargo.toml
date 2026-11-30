@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/vocom-core", "crates/vocom-aec", "crates/vocom-audio", "crates/vocom-engines"]
+
+[package]
+name = "vocom-native"
+version = "0.1.0"
+edition = "2021"
+description = "Vocom native voice SDK — portable core + engine/audio/AEC backends (see ../SPEC.md)"
+
+[dependencies]
+vocom-core = { path = "crates/vocom-core" }
+vocom-aec = { path = "crates/vocom-aec" }
+vocom-audio = { path = "crates/vocom-audio" }
+vocom-engines = { path = "crates/vocom-engines" }

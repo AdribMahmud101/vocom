@@ -1,0 +1,8 @@
+[package]
+name = "vocom-engines"
+version = "0.1.0"
+edition = "2021"
+description = "Engine bindings: sherpa-onnx Parakeet ASR, llama.cpp LLM, MNN Supertonic TTS (SPEC.md §1)"
+
+[dependencies]
+vocom-core = { path = "../vocom-core" }
