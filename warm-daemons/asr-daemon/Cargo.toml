@@ -1,0 +1,12 @@
+[package]
+name = "warm-asr-daemon"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+sherpa-onnx = { version = "=1.13.6", default-features = false, features = ["shared"] }
+sherpa-onnx-sys = { version = "=1.13.6", default-features = false, features = ["shared"] }
+
+[profile.release]
+opt-level = 2
+strip = true

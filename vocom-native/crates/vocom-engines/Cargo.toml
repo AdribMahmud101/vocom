@@ -1,0 +1,19 @@
+[package]
+name = "vocom-engines"
+version = "0.1.0"
+edition = "2021"
+description = "Engine bindings: sherpa-onnx Parakeet ASR, llama.cpp LLM, MNN Supertonic TTS (SPEC.md §1)"
+
+[dependencies]
+vocom-core = { path = "../vocom-core" }
+serde_json = "1"
+tempfile = "3"
+# A synchronous, small client is sufficient for the loopback llama.cpp server.
+# Disable the default OpenSSL/native-TLS path: Android must use rustls.
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
+
+[features]
+# Documentation-only native binding seams. These deliberately do not link a
+# native library yet; the subprocess adapters remain the default runtime path.
+native-sherpa = []
+native-mnn = []

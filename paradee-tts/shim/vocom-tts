@@ -1,0 +1,14 @@
+#!/system/bin/sh
+# Production shim for Paradee TTS. Matches the vocom-tts contract:
+#   vocom-tts MODEL_DIR VOICE OUTPUT.wav   (text on stdin)
+# MODEL_DIR is unused (the resident daemon holds the model); VOICE is
+# a Paradee voice name or numeric id; OUTPUT.wav is written by the daemon.
+# Runs as root here, so it connects to the socket directly (no su).
+set -eu
+BASE=${PARADEE_BASE:-/data/local/tmp/paradee-tts}
+SOCK=$BASE/tts.sock
+if [ $# -ne 3 ]; then
+  echo "usage: $0 MODEL_DIR VOICE OUTPUT.wav" >&2
+  exit 2
+fi
+exec $BASE/bin/paradee-tts-client tts $SOCK $2 $3

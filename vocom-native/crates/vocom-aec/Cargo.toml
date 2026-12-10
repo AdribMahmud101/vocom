@@ -1,0 +1,9 @@
+[package]
+name = "vocom-aec"
+version = "0.1.0"
+edition = "2021"
+description = "Echo-canceller backends: platform HW, software AEC3, neural slot (SPEC.md §3.2)"
+
+[dependencies]
+vocom-core = { path = "../vocom-core" }
+libc = "0.2"

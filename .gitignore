@@ -1,0 +1,32 @@
+# Build outputs
+target/
+**/target/
+dist/
+**/dist/
+prebuilt/
+**/prebuilt/
+build/
+.gradle/
+*.dex
+*.jar
+*.apk
+*.class
+*.so
+*.dylib
+*.a
+
+# Models, audio, and runtime artifacts
+*.onnx
+*.gguf
+*.bin
+*.wav
+*.pcm
+*.tar.bz2
+*.zip
+*.log
+
+# Secrets and local environment
+.env
+.env.*
+*.key
+*-secrets/

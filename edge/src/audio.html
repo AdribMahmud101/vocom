@@ -1,0 +1,72 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vocom Edge</title></head>
+<body><h1>Vocom Edge conversation test</h1>
+<p>Start the microphone and speak. Wait for the response to finish before speaking again.</p>
+<button id="start">Start conversation</button> <button id="stop" disabled>Stop</button>
+<audio id="reply" controls></audio><pre id="status">Not started</pre>
+<script>
+const start = document.querySelector('#start'), stop = document.querySelector('#stop'), reply = document.querySelector('#reply'), status = document.querySelector('#status');
+let stream, context, processor, silent, objectUrl, active = false, generation = 0, controller;
+let chunks = [], samples = 0, pre = [], preSamples = 0, speech = 0, quiet = 0, recording = false, busy = false;
+function show(text) { status.textContent = text; }
+function reset() { chunks = []; samples = 0; pre = []; preSamples = 0; speech = 0; quiet = 0; recording = false; }
+start.onclick = async () => {
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone API unavailable; use http://127.0.0.1 or HTTPS.');
+    stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+    context = new AudioContext(); await context.resume();
+    const source = context.createMediaStreamSource(stream);
+    processor = context.createScriptProcessor(4096, 1, 1); silent = context.createGain(); silent.gain.value = 0;
+    source.connect(processor); processor.connect(silent).connect(context.destination);
+    active = true; generation++; reset();
+    processor.onaudioprocess = event => {
+      if (!active || busy || !reply.paused && !reply.ended) return;
+      const chunk = new Float32Array(event.inputBuffer.getChannelData(0));
+      const rms = Math.sqrt(chunk.reduce((sum, n) => sum + n*n, 0) / chunk.length);
+      const seconds = chunk.length / context.sampleRate;
+      // ponytail: amplitude VAD is a prototype; replace with Silero for noisy rooms and barge-in.
+      const voiced = rms > 0.015;
+      if (!recording) {
+        pre.push(chunk); preSamples += chunk.length;
+        while (pre.length > 1 && preSamples > context.sampleRate * 0.5) preSamples -= pre.shift().length;
+        speech = voiced ? speech + seconds : 0;
+        if (speech >= 0.17) { recording = true; chunks = pre; samples = preSamples; pre = []; quiet = 0; show('Listening to your message…'); }
+      } else {
+        chunks.push(chunk); samples += chunk.length;
+        quiet = voiced ? 0 : quiet + seconds;
+        if (quiet >= 1.0 || samples >= context.sampleRate * 25) { recording = false; sendTurn(generation); }
+      }
+    };
+    start.disabled = true; stop.disabled = false; show('Listening…');
+  } catch (e) { if (stream) stream.getTracks().forEach(t => t.stop()); if (context) await context.close(); stream = context = null; show(e.name + ': ' + e.message); }
+};
+async function sendTurn(id) {
+  busy = true; show('Processing speech…');
+  try {
+    const buffer = context.createBuffer(1, samples, context.sampleRate); let offset = 0;
+    for (const c of chunks) { buffer.copyToChannel(c, 0, offset); offset += c.length; }
+    const offline = new OfflineAudioContext(1, Math.ceil(samples * 16000 / context.sampleRate), 16000);
+    const input = offline.createBufferSource(); input.buffer = buffer; input.connect(offline.destination); input.start();
+    const audio = (await offline.startRendering()).getChannelData(0);
+    const wav = new ArrayBuffer(44 + audio.length * 2), view = new DataView(wav);
+    const string = (offset, text) => { for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i)); };
+    string(0, 'RIFF'); view.setUint32(4, 36 + audio.length * 2, true); string(8, 'WAVEfmt '); view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, 16000, true); view.setUint32(28, 32000, true);
+    view.setUint16(32, 2, true); view.setUint16(34, 16, true); string(36, 'data'); view.setUint32(40, audio.length * 2, true);
+    for (let i = 0; i < audio.length; i++) view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, audio[i])) * 32767, true);
+    controller = new AbortController();
+    const response = await fetch('/turn', {method: 'POST', headers: {'Content-Type': 'audio/wav'}, body: wav, signal: controller.signal});
+    if (!response.ok) throw new Error(await response.text());
+    const blob = await response.blob(); if (!active || generation !== id) return;
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl = URL.createObjectURL(blob); reply.src = objectUrl;
+    show('Playing response…'); await reply.play();
+    await new Promise((resolve, reject) => { reply.onended = resolve; reply.onerror = () => reject(new Error('Audio playback failed')); reply.onpause = () => { if (!reply.ended) reject(new Error('Playback paused')); }; });
+  } catch (e) { if (active && generation === id) show(e.name + ': ' + e.message + ' — listening again'); }
+  finally { if (generation === id) { reset(); busy = false; if (active) setTimeout(() => { if (active && !busy && !recording) show('Listening…'); }, 2000); } }
+}
+stop.onclick = async () => {
+  active = false; generation++; if (controller) controller.abort(); reply.pause(); reply.onended = null; reply.onpause = null;
+  processor.disconnect(); silent.disconnect(); stream.getTracks().forEach(t => t.stop()); await context.close(); busy = false; reset();
+  start.disabled = false; stop.disabled = true; show('Stopped');
+};
+</script></body></html>

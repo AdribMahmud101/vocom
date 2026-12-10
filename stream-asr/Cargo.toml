@@ -1,0 +1,23 @@
+[package]
+name = "stream-asr"
+version = "1.0.0"
+edition = "2021"
+
+[[bin]]
+name = "stream-asr-daemon"
+path = "src/main.rs"
+
+[[bin]]
+name = "stream-bench"
+path = "src/bin/stream-bench.rs"
+
+[dependencies]
+# Same pins as vocom_edge / stream-harness: runtime dlopen of the device
+# libsherpa-onnx-c-api.so (sherpa-onnx 1.13.6).
+sherpa-onnx = { version = "=1.13.6", default-features = false, features = ["shared"] }
+sherpa-onnx-sys = { version = "=1.13.6", default-features = false, features = ["shared"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+panic = "abort"

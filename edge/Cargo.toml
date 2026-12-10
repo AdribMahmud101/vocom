@@ -1,0 +1,22 @@
+[package]
+name = "vocom-edge"
+version = "0.1.0"
+edition = "2021"
+default-run = "vocom-edge"
+
+[dependencies]
+axum = "0.8"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json"] }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "net", "sync", "time"] }
+sherpa-onnx = { version = "=1.13.6", default-features = false, features = ["shared"], optional = true }
+sherpa-onnx-sys = { version = "=1.13.6", default-features = false, features = ["shared"], optional = true }
+
+[features]
+asr = ["dep:sherpa-onnx", "dep:sherpa-onnx-sys"]
+
+[[bin]]
+name = "vocom-asr"
+path = "src/bin/asr.rs"
+required-features = ["asr"]

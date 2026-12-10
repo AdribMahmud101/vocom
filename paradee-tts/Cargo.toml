@@ -1,0 +1,30 @@
+[package]
+name = "paradee-tts"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic"] }
+misaki-rs = { version = "=0.11.0", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+flate2 = "1"
+
+[[bin]]
+name = "paradee-tts-daemon"
+path = "src/bin/daemon.rs"
+
+[[bin]]
+name = "paradee-tts-client"
+path = "src/bin/client.rs"
+
+[[bin]]
+name = "g2p-check"
+path = "src/bin/g2p-check.rs"
+
+[profile.release]
+codegen-units = 1
+lto = true
+panic = "unwind"
+opt-level = 3
+strip = "symbols"

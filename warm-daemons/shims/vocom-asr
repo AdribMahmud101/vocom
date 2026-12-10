@@ -1,0 +1,19 @@
+#!/system/bin/sh
+# Drop-in CLI shim: vocom-asr MODEL_DIR WAV
+# MODEL_DIR is accepted for contract compatibility with the local ASR daemon.
+set -eu
+BASE=${WARM_BASE:-/data/local/tmp/warm-daemons}
+SOCK=${WARM_ASR_SOCK:-$BASE/asr.sock}
+if [ "$#" -ne 2 ]; then
+  echo "usage: vocom-asr MODEL_DIR WAV_FILE" >&2
+  exit 2
+fi
+# A streaming ticket is bound to the audio and consumed once by the root service.
+STREAM_BIN=/data/adb/vocom-secrets/assemblyai-stream
+if [ -x "$STREAM_BIN" ] && "$STREAM_BIN" consume "$2"; then
+  exit 0
+fi
+echo "ASR backend=local" >&2
+# Daemons run as root; SELinux only lets a root client connect to their
+# socket. Android's su passes stdin through and is a no-op when already root.
+exec su -c "$BASE/bin/warm-client asr '$SOCK' '$2'"

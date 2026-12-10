@@ -1,0 +1,13 @@
+[package]
+name = "vocom-audio"
+version = "0.1.0"
+edition = "2021"
+description = "Platform audio hosts: Android JNI (proven contract) + Linux cpal (P5)"
+
+[dependencies]
+vocom-core = { path = "../vocom-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = "0.15.3"

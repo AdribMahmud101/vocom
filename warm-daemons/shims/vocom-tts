@@ -1,0 +1,13 @@
+#!/system/bin/sh
+# Drop-in CLI shim: vocom-tts MODEL_DIR VOICE OUTPUT.wav  (text on stdin)
+# MODEL_DIR is accepted for contract compatibility; the daemon owns the model.
+set -eu
+BASE=${WARM_BASE:-/data/local/tmp/warm-daemons}
+SOCK=${WARM_TTS_SOCK:-$BASE/tts.sock}
+if [ "$#" -ne 3 ]; then
+  echo "usage: vocom-tts MODEL_DIR VOICE OUTPUT.wav" >&2
+  exit 2
+fi
+# Daemons run as root; SELinux only lets a root client connect to their
+# socket. Android's su passes stdin through and is a no-op when already root.
+su -c "$BASE/bin/warm-client tts '$SOCK' '$2' '$3'"

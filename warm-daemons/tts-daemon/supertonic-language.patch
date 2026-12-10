@@ -1,0 +1,11 @@
+--- mnn_supertonic_tts_impl.cpp
++++ mnn_supertonic_tts_impl.cpp
+@@ -272,6 +272,9 @@
+     t += ".";
+   }
+ 
++  // Supertonic 3 expects a language tag around the normalized text.
++  t = "<en>" + t + "</en>";
++
+   // 6. Encode to IDs
+   auto final_view = una::ranges::utf8_view(t);
