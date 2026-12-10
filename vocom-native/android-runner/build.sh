@@ -13,7 +13,7 @@ mkdir -p "$OUT"
 
 # Compile the runner sources against android.jar, then dex all of their
 # Kotlin classes (including inner classes) plus kotlin-stdlib into one classes.dex.
-SOURCES=(LoopRunner.kt LoopAndroid.kt ProbeDump.kt AssemblyStream.kt)
+SOURCES=(LoopRunner.kt LoopAndroid.kt ProbeDump.kt AssemblyStream.kt TseClient.kt)
 kotlinc -nowarn -classpath "$PLATFORM_JAR" -d "$OUT" "${SOURCES[@]}"
 
 # Dex the implementation classes only; exclude host-only test code if present.

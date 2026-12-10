@@ -36,7 +36,7 @@ object LoopAndroid {
     private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
     private const val FRAME_SAMPLES = 882
     private const val FRAME_BYTES = FRAME_SAMPLES * 2
-    private const val REC_BUF_BYTES = 7056
+    private const val REC_BUF_BYTES = 14112
     private const val TURN_URL = "http://127.0.0.1:18080/turn"
     private const val STOP_FILE = "/data/local/tmp/vocom-edge/voice.stop"
 
@@ -44,6 +44,8 @@ object LoopAndroid {
      * 320 ms, matching the streaming model's chunk mode). */
     private const val STREAM_SOCKET_PATH = "/data/local/tmp/stream-asr/stream.sock"
     private const val STREAM_BATCH_FRAMES = 16
+    private const val TSE_SOCKET_PATH = "/data/local/tmp/stream-asr/tse.sock"
+    private const val TSE_BATCH_FRAMES = 3 // 60 ms @ 44.1 kHz -> ~36 ms compute on SD8G2
 
     private val vad = AdaptiveVad(VadConfig(speechFloor = 0.022, silenceMs = 700))
     private val bargein = BargeinTracker()
@@ -103,6 +105,13 @@ object LoopAndroid {
     @Volatile private var streamHoldLogged = false
     @Volatile private var activeTurnCloud: AssemblyStream? = null
 
+    // Target Speaker Extraction (VoxLock) optional front-end filter.
+    private val tseClient = TseClient(TSE_SOCKET_PATH)
+    @Volatile private var tseAvailable = false
+    private val tseInBatch = ByteArrayOutputStream(FRAME_BYTES * TSE_BATCH_FRAMES)
+    private var tseInFrames = 0
+    private var tseOutCarry = ShortArray(0)
+
     @JvmStatic
     fun main(args: Array<String>) {
         println("LoopAndroid starting (full-duplex voice loop)")
@@ -110,6 +119,10 @@ object LoopAndroid {
         try {
             setupAudio(gain)
             Thread(::maintainStreamConnection, "stream-asr-connect").apply {
+                isDaemon = true
+                start()
+            }
+            Thread(::maintainTseConnection, "vocom-tse-connect").apply {
                 isDaemon = true
                 start()
             }
@@ -264,8 +277,64 @@ object LoopAndroid {
                 continue
             }
             val samples = if (n == FRAME_SAMPLES) frame else frame.copyOf(n)
-            handleFrame(samples)
+            if (tseAvailable) {
+                feedThroughTse(samples)
+            } else {
+                handleFrame(samples)
+            }
         }
+    }
+
+    private fun maintainTseConnection() {
+        var loggedUnavailable = false
+        while (running) {
+            if (!tseAvailable) {
+                val ok = tseClient.connectOnce()
+                if (ok) {
+                    println("TSE connect available=true path=$TSE_SOCKET_PATH")
+                    loggedUnavailable = false
+                    tseAvailable = true
+                } else if (!loggedUnavailable) {
+                    println("TSE unavailable (passthrough active): ${tseClient.lastError}")
+                    loggedUnavailable = true
+                }
+            }
+            Thread.sleep(2_000)
+        }
+    }
+
+    private fun feedThroughTse(samples: ShortArray) {
+        val bb = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (s in samples) bb.putShort(s)
+        tseInBatch.write(bb.array())
+        tseInFrames++
+        if (tseInFrames < TSE_BATCH_FRAMES) return
+        val batchBytes = tseInBatch.toByteArray()
+        tseInBatch.reset()
+        tseInFrames = 0
+        val isolated = tseClient.processBatch(batchBytes)
+        if (isolated == null) {
+            println("TSE process failed (${tseClient.lastError}) -> passthrough fallback")
+            tseAvailable = false
+            tseOutCarry = ShortArray(0)
+            // Deliver raw batch so speech is never lost on fallback.
+            val rawBb = ByteBuffer.wrap(batchBytes).order(ByteOrder.LITTLE_ENDIAN)
+            val totalShorts = batchBytes.size / 2
+            var off = 0
+            while (off + FRAME_SAMPLES <= totalShorts) {
+                val f = ShortArray(FRAME_SAMPLES) { rawBb.getShort((off + it) * 2) }
+                handleFrame(f)
+                off += FRAME_SAMPLES
+            }
+            return
+        }
+        val combined = if (tseOutCarry.isEmpty()) isolated else tseOutCarry + isolated
+        var off = 0
+        while (off + FRAME_SAMPLES <= combined.size) {
+            handleFrame(combined.copyOfRange(off, off + FRAME_SAMPLES))
+            off += FRAME_SAMPLES
+        }
+        tseOutCarry = if (off < combined.size) combined.copyOfRange(off, combined.size) else ShortArray(0)
     }
 
     private fun handleFrame(samples: ShortArray) {

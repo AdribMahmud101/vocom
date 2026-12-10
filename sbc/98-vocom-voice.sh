@@ -7,7 +7,9 @@ V=$BASE/vocom-edge
 W=$BASE/warm-daemons
 P=$BASE/paradee-tts
 A=$BASE/stream-asr
+TSE=$BASE/vocom-tse
 CLOUD_BIN=/data/adb/vocom-secrets/assemblyai-stream
+OWNER_EMB=/data/adb/vocom-secrets/owner.emb
 LIB=$BASE/lib
 SNAP=/data/local/snap
 LLM_MODEL=/data/local/pocket/snap/MNN-Pocket-0.3B-Instruct-Q8_0.gguf
@@ -20,12 +22,13 @@ LLM_MODEL=/data/local/pocket/snap/MNN-Pocket-0.3B-Instruct-Q8_0.gguf
     asr=
     tts=
     stream=
+    tse=
     cloud_asr=
     edge=
     loop=
 
     stop_children() {
-        for pid in $loop $edge $cloud_asr $stream $tts $asr $llm; do
+        for pid in $loop $edge $cloud_asr $tse $stream $tts $asr $llm; do
             kill "$pid" 2>/dev/null || true
         done
         wait
@@ -74,6 +77,14 @@ LLM_MODEL=/data/local/pocket/snap/MNN-Pocket-0.3B-Instruct-Q8_0.gguf
                 "$A/stream.sock" "$BASE/models/stream-gigaam-320" --rule1 999 --rule2 2.0 --rule3 20 \
                 9>&- </dev/null >"$A/stream-asr-daemon.log" 2>&1 &
             stream=$!
+        fi
+        if ! running "$tse" && [ -x "$TSE/vocom-tse" ] &&
+            [ -r "$TSE/chunk_int8_full.onnx" ] && [ -r "$OWNER_EMB" ]; then
+            ORT_DYLIB_PATH="$LIB/libonnxruntime.so" LD_LIBRARY_PATH="$LIB" \
+                "$TSE/vocom-tse" serve --model "$TSE/chunk_int8_full.onnx" \
+                --emb "$OWNER_EMB" --sock "$A/tse.sock" --threads 4 \
+                9>&- </dev/null >"$A/vocom-tse.log" 2>&1 &
+            tse=$!
         fi
         if ! running "$cloud_asr" && [ -x "$CLOUD_BIN" ] &&
             [ -r /data/adb/vocom-secrets/assemblyai.key ]; then
