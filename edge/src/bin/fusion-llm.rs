@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use std::{env, fs, process::ExitCode, time::Duration};
 
-const MAX_TOOL_ROUNDS: usize = 2;
+const MAX_TOOL_ROUNDS: usize = 3;
 
 /// Strict, compact tool schemas compiled by `llama-server --jinja` into GBNF grammars.
 /// Keep active tools small (<= 8) and use enums/ranges so the sampler enforces valid syntax.
@@ -61,14 +61,32 @@ fn active_tools() -> Value {
         {
             "type": "function",
             "function": {
+                "name": "memory_recall",
+                "description": "Search FlashMem long-term memory using natural language (hybrid dense + ColBERT MaxSim + 1-hop graph spreading).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {
+                            "type": "string",
+                            "description": "Natural language question or keywords to recall from memory."
+                        }
+                    },
+                    "required": ["query"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "memory_schema",
-                "description": "Inspect exact FlashMem RushDB node labels, property names, and valid values before querying.",
+                "description": "Inspect exact FlashMem RushDB node labels, property names, and valid values before running memory_query.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "label": {
                             "type": "string",
-                            "enum": ["ENTITY", "MEMORY_FACT", "EPISODE", "SKILL"]
+                            "enum": ["MEMORY_FACT", "ENTITY", "EPISODE", "SKILL"]
                         }
                     },
                     "required": ["label"],
@@ -80,17 +98,18 @@ fn active_tools() -> Value {
             "type": "function",
             "function": {
                 "name": "memory_query",
-                "description": "Execute a read-only structured query against FlashMem using exact field names from memory_schema.",
+                "description": "Execute a read-only structured filter query on a specific RushDB label (usually MEMORY_FACT or ENTITY). Use exact field names from memory_schema.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "label": {
                             "type": "string",
-                            "enum": ["ENTITY", "MEMORY_FACT", "EPISODE", "SKILL"]
+                            "enum": ["MEMORY_FACT", "ENTITY", "EPISODE", "SKILL"],
+                            "description": "Node label to query (e.g. MEMORY_FACT for facts, ENTITY for people/devices/projects)."
                         },
                         "where_json": {
                             "type": "string",
-                            "description": "Valid RushDB SearchQuery where predicate as JSON string."
+                            "description": "JSON object filter, e.g. {\"status\":\"active\"} or {\"predicate\":\"USES_QUANT\"}."
                         },
                         "limit": { "type": "integer", "minimum": 1, "maximum": 20 }
                     },
@@ -186,6 +205,14 @@ fn execute_tool(name: &str, args: &Value) -> Result<String, String> {
                 .unwrap_or(0);
             eprintln!("TOOL_EXEC get_time epoch={now}");
             Ok(json!({"ok": true, "unix_epoch": now}).to_string())
+        }
+        "memory_recall" => {
+            let query = args["query"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| "missing non-empty string field 'query'".to_string())?;
+            eprintln!("TOOL_EXEC memory_recall query={query}");
+            call_flashmem_tool("/v1/recall/deep", &json!({ "query": query }))
         }
         "memory_schema" => {
             let label = args["label"]
@@ -319,8 +346,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "content": tool_output
                 }));
             }
-            // Only keep tools enabled on the next round if a semantic error needs retry.
-            allow_tools = any_error;
+            // Keep tools enabled if a semantic error needs retry OR if schema was just inspected
+            // (so the model can chain memory_schema -> memory_query in one turn).
+            let inspected_schema = calls
+                .iter()
+                .any(|c| c["function"]["name"].as_str() == Some("memory_schema"));
+            allow_tools = any_error || inspected_schema;
             continue;
         }
 
@@ -376,7 +407,7 @@ mod tests {
     fn test_tool_schema_strictness() {
         let tools = active_tools();
         let arr = tools.as_array().unwrap();
-        assert_eq!(arr.len(), 6);
+        assert_eq!(arr.len(), 7);
         for t in arr {
             assert_eq!(t["function"]["parameters"]["additionalProperties"], json!(false));
         }
@@ -384,6 +415,7 @@ mod tests {
 
     #[test]
     fn test_memory_tool_semantic_validation() {
+        assert!(execute_tool("memory_recall", &json!({"query": ""})).is_err());
         assert!(execute_tool("memory_schema", &json!({"label": "INVALID"})).is_err());
         assert!(execute_tool("memory_query", &json!({"label": "MEMORY_FACT", "where_json": "{bad"})).is_err());
         assert!(execute_tool("memory_forget", &json!({"fact_id": ""})).is_err());
