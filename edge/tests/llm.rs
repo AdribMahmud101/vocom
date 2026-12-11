@@ -39,7 +39,7 @@ fn forwards_prompt_and_returns_response() {
         let body = r#"{"choices":[{"message":{"content":"Hello back."}}]}"#;
         write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
     });
-    let output = Command::new(env!("CARGO_BIN_EXE_vocom-llm"))
+    let output = Command::new(env!("CARGO_BIN_EXE_fusion-llm"))
         .env("VOCOM_LLM_URL", format!("http://{address}"))
         .arg("hello from test")
         .output()
@@ -96,7 +96,7 @@ fn preserves_recent_conversation_for_the_next_request() {
         }
     });
     for prompt in ["My name is Ada", "What is my name?"] {
-        let result = Command::new(env!("CARGO_BIN_EXE_vocom-llm"))
+        let result = Command::new(env!("CARGO_BIN_EXE_fusion-llm"))
             .env("VOCOM_LLM_URL", format!("http://{address}"))
             .env("VOCOM_HISTORY_FILE", &history)
             .arg(prompt)

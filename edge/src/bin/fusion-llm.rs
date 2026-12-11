@@ -122,7 +122,7 @@ fn first_sentence(raw: &str) -> String {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let prompt = env::args().nth(1).ok_or("usage: vocom-llm PROMPT")?;
+    let prompt = env::args().nth(1).ok_or("usage: fusion-llm PROMPT")?;
     if prompt.trim().is_empty() {
         return Err("prompt must not be empty".into());
     }

@@ -45,7 +45,7 @@ cross-compiler for Android.
 Start a local llama.cpp server with the Ling 3.0 Tiny model, then run:
 
 ```sh
-VOCOM_LLM_URL=http://127.0.0.1:8080 cargo run --release --bin vocom-llm -- 'Hello!'
+VOCOM_LLM_URL=http://127.0.0.1:8080 cargo run --release --bin fusion-llm -- 'Hello!'
 ```
 
 The URL defaults to `http://127.0.0.1:8080`. This sends one non-streaming

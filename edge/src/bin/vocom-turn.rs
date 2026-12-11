@@ -31,7 +31,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     eprintln!("User: {transcription}");
     let response = checked_text(
-        Command::new(binary("VOCOM_LLM_BIN", "vocom-llm")).arg(&transcription),
+        Command::new(binary("VOCOM_LLM_BIN", "fusion-llm")).arg(&transcription),
         "LLM",
     )?;
     eprintln!("Assistant: {response}");
