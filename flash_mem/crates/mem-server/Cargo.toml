@@ -1,0 +1,28 @@
+[package]
+name = "mem-server"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "flash-mem"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+mem-core = { path = "../mem-core" }
+mem-dream = { path = "../mem-dream" }
+mem-embed = { path = "../mem-embed" }
+mem-recall = { path = "../mem-recall" }
+mem-rushdb = { path = "../mem-rushdb" }
+mem-slab = { path = "../mem-slab" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true

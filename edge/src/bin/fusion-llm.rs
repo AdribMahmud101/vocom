@@ -57,8 +57,86 @@ fn active_tools() -> Value {
                     "additionalProperties": false
                 }
             }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "memory_schema",
+                "description": "Inspect exact FlashMem RushDB node labels, property names, and valid values before querying.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "label": {
+                            "type": "string",
+                            "enum": ["ENTITY", "MEMORY_FACT", "EPISODE", "SKILL"]
+                        }
+                    },
+                    "required": ["label"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "memory_query",
+                "description": "Execute a read-only structured query against FlashMem using exact field names from memory_schema.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "label": {
+                            "type": "string",
+                            "enum": ["ENTITY", "MEMORY_FACT", "EPISODE", "SKILL"]
+                        },
+                        "where_json": {
+                            "type": "string",
+                            "description": "Valid RushDB SearchQuery where predicate as JSON string."
+                        },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 20 }
+                    },
+                    "required": ["label", "where_json"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "memory_forget",
+                "description": "Mark a specific MEMORY_FACT as forgotten when explicitly corrected or deleted.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "fact_id": { "type": "string" },
+                        "reason": { "type": "string" }
+                    },
+                    "required": ["fact_id"],
+                    "additionalProperties": false
+                }
+            }
         }
     ])
+}
+
+fn call_flashmem_tool(path: &str, payload: &Value) -> Result<String, String> {
+    let base = env::var("FLASH_MEM_URL").unwrap_or_else(|_| "http://127.0.0.1:8090".into());
+    let url = format!("{}{}", base.trim_end_matches('/'), path);
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(2))
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("flashmem http client error: {e}"))?;
+    let resp = client
+        .post(&url)
+        .json(payload)
+        .send()
+        .map_err(|e| format!("flashmem request to {url} failed: {e}"))?;
+    let status = resp.status();
+    let text = resp.text().unwrap_or_default();
+    if !status.is_success() {
+        return Err(format!("flashmem {path} returned HTTP {status}: {text}"));
+    }
+    Ok(text)
 }
 
 /// Semantic validation + execution layer.
@@ -108,6 +186,48 @@ fn execute_tool(name: &str, args: &Value) -> Result<String, String> {
                 .unwrap_or(0);
             eprintln!("TOOL_EXEC get_time epoch={now}");
             Ok(json!({"ok": true, "unix_epoch": now}).to_string())
+        }
+        "memory_schema" => {
+            let label = args["label"]
+                .as_str()
+                .ok_or_else(|| "missing string field 'label'".to_string())?;
+            if !matches!(label, "ENTITY" | "MEMORY_FACT" | "EPISODE" | "SKILL") {
+                return Err(format!("unsupported label '{label}'"));
+            }
+            eprintln!("TOOL_EXEC memory_schema label={label}");
+            call_flashmem_tool("/v1/tools/schema", &json!({ "label": label }))
+        }
+        "memory_query" => {
+            let label = args["label"]
+                .as_str()
+                .ok_or_else(|| "missing string field 'label'".to_string())?;
+            if !matches!(label, "ENTITY" | "MEMORY_FACT" | "EPISODE" | "SKILL") {
+                return Err(format!("unsupported label '{label}'"));
+            }
+            let where_json = args["where_json"]
+                .as_str()
+                .ok_or_else(|| "missing string field 'where_json'".to_string())?;
+            let limit = args["limit"].as_u64().unwrap_or(10).clamp(1, 20);
+            // Semantic check: ensure where_json is valid JSON before calling FlashMem
+            let _: Value = serde_json::from_str(where_json)
+                .map_err(|e| format!("invalid where_json: {e}"))?;
+            eprintln!("TOOL_EXEC memory_query label={label} limit={limit}");
+            call_flashmem_tool(
+                "/v1/tools/query",
+                &json!({ "label": label, "where_json": where_json, "limit": limit }),
+            )
+        }
+        "memory_forget" => {
+            let fact_id = args["fact_id"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| "missing non-empty string field 'fact_id'".to_string())?;
+            let reason = args["reason"].as_str();
+            eprintln!("TOOL_EXEC memory_forget fact_id={fact_id}");
+            call_flashmem_tool(
+                "/v1/tools/forget",
+                &json!({ "fact_id": fact_id, "reason": reason }),
+            )
         }
         other => Err(format!("unknown tool '{other}'")),
     }
@@ -256,9 +376,16 @@ mod tests {
     fn test_tool_schema_strictness() {
         let tools = active_tools();
         let arr = tools.as_array().unwrap();
-        assert_eq!(arr.len(), 3);
+        assert_eq!(arr.len(), 6);
         for t in arr {
             assert_eq!(t["function"]["parameters"]["additionalProperties"], json!(false));
         }
+    }
+
+    #[test]
+    fn test_memory_tool_semantic_validation() {
+        assert!(execute_tool("memory_schema", &json!({"label": "INVALID"})).is_err());
+        assert!(execute_tool("memory_query", &json!({"label": "MEMORY_FACT", "where_json": "{bad"})).is_err());
+        assert!(execute_tool("memory_forget", &json!({"fact_id": ""})).is_err());
     }
 }

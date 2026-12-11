@@ -1,0 +1,56 @@
+# FlashMem configuration (see spec.md)
+
+[server]
+bind_addr = "127.0.0.1:8090"
+
+[rushdb]
+base_url = "http://127.0.0.1:8000"
+api_token = "local-token"
+timeout_ms = 5000
+
+[embed]
+dense_url = "http://127.0.0.1:8082"
+colbert_url = "http://127.0.0.1:8083"
+dense_query_prefix = "query: "
+dense_document_prefix = "document: "
+colbert_query_prefix = "query: "
+colbert_document_prefix = "document: "
+colbert_query_length = 32
+timeout_ms = 5000
+
+[slab]
+path = "data/colbert_slab.bin"
+dim = 128
+
+[recall]
+fast_limit = 3
+deep_candidates = 20
+deep_skill_limit = 3
+deep_return_facts = 5
+deep_return_skills = 2
+skill_score_threshold = 0.78
+spreading_top_hits = 3
+spreading_extra_facts = 3
+spreading_bonus = 0.15
+utility_decay = 0.92
+utility_delta = 0.25
+recency_lambda = 0.03
+weight_maxsim = 0.65
+weight_hybrid = 0.15
+weight_utility = 0.12
+weight_recency = 0.08
+
+[dream]
+enabled = true
+wal_path = "data/outbox.wal"
+poll_interval_secs = 60
+batch_size = 5
+max_thermal_c = 36.0
+min_llm_idle_secs = 30
+entity_merge_cosine = 0.88
+fact_conflict_cosine = 0.82
+llm_base_url = "http://127.0.0.1:8080/v1"
+llm_api_key = "local-token"
+llm_model = "LFM2.5-1.2B-Instruct-Q4_0"
+# Set true in dev/test harnesses to bypass Android battery/thermal sysfs gates
+bypass_device_gates = false

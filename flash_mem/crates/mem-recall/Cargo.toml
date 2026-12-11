@@ -1,0 +1,15 @@
+[package]
+name = "mem-recall"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+mem-core = { path = "../mem-core" }
+mem-embed = { path = "../mem-embed" }
+mem-rushdb = { path = "../mem-rushdb" }
+mem-slab = { path = "../mem-slab" }
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true

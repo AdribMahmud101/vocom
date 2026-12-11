@@ -1,0 +1,15 @@
+[package]
+name = "mem-slab"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "bench_maxsim"
+path = "src/bin/bench_maxsim.rs"
+
+[dependencies]
+anyhow.workspace = true
+half.workspace = true
+memmap2.workspace = true
+thiserror.workspace = true
