@@ -313,6 +313,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if allow_tools && round < MAX_TOOL_ROUNDS {
             body["tools"] = tools.clone();
             body["tool_choice"] = json!("auto");
+        } else if round > 0 {
+            // Final synthesis round: ensure model answers in plain text rather than emitting raw <tool_call> XML.
+            let mut final_msgs = messages.clone();
+            final_msgs.push(json!({
+                "role": "user",
+                "content": "Using the tool results above, give the final concise answer in plain text without calling any more tools."
+            }));
+            body["messages"] = Value::Array(final_msgs);
+            body["max_tokens"] = json!(160);
         }
 
         let result: Value = client

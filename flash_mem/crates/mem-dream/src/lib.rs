@@ -585,9 +585,9 @@ impl DreamDaemon {
         });
 
         let prompt = format!(
-            "Extract canonical entities and atomic factual beliefs from this episode. \
-             Use UPPER_SNAKE_CASE predicates (e.g. USES_QUANT, PREFERS_MODEL, WORKS_ON). \
-             Return strictly valid JSON.\n\nEpisode:\n{}",
+            "Extract at most 3 canonical entities and at most 3 atomic factual beliefs from this episode. \
+             Keep each fact text concise (<= 15 words). Reuse canonical UPPER_SNAKE_CASE predicates \
+             (e.g. USES_QUANT, THERMAL_LIMIT, PREFERS_THEME, USES_DEVICE). Return strictly valid JSON.\n\nEpisode:\n{}",
             entry.raw_text
         );
 
@@ -642,7 +642,7 @@ impl DreamDaemon {
         let body = json!({
             "model": self.cfg.llm_model,
             "temperature": 0.0,
-            "max_tokens": 512,
+            "max_tokens": 768,
             "response_format": response_format,
             "messages": [
                 { "role": "system", "content": "You are a precise memory consolidation extractor. Respond with JSON only." },

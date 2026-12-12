@@ -21,6 +21,7 @@ exec taskset "$CPU_MASK" "$LLAMA_DIR/bin/llama-server" \
   --parallel "${PARALLEL:-1}" \
   --cache-reuse "${CACHE_REUSE:-64}" \
   --jinja \
+  ${EXTRA_ARGS:-} \
   --alias "$ALIAS" \
   --host "$HOST" \
   --port "$PORT" \
