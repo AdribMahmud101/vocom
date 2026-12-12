@@ -17,6 +17,8 @@ exec taskset "$CPU_MASK" "$LLAMA_DIR/bin/llama-server" \
   --poll "$POLL" \
   -ctk "$KV_TYPE" \
   -ctv "$KV_TYPE" \
+  -b "${BATCH_SIZE:-512}" \
+  -ub "${UBATCH_SIZE:-512}" \
   -c "$CTX_SIZE" \
   --parallel "${PARALLEL:-1}" \
   --cache-reuse "${CACHE_REUSE:-64}" \
