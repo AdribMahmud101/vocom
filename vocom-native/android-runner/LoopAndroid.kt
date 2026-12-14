@@ -31,6 +31,7 @@ import kotlin.system.exitProcess
 
 object LoopAndroid {
     private const val RATE = 44100
+    private const val PARADEE_RATE = 24000
     private const val IN_CHANNELS = AudioFormat.CHANNEL_IN_MONO
     private const val OUT_CHANNELS = AudioFormat.CHANNEL_OUT_MONO
     private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
@@ -198,30 +199,8 @@ object LoopAndroid {
             println("NS created=${ns != null} enabled=${ns?.enabled == true}")
         } catch (t: Throwable) { println("NS attach failed: $t") }
 
-        val minBuf = AudioTrack.getMinBufferSize(RATE, OUT_CHANNELS, ENCODING)
-        val bufSize = max(minBuf, REC_BUF_BYTES)
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build()
-        val format = AudioFormat.Builder()
-            .setSampleRate(RATE)
-            .setChannelMask(OUT_CHANNELS)
-            .setEncoding(ENCODING)
-            .build()
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(attrs)
-            .setAudioFormat(format)
-            .setBufferSizeInBytes(bufSize)
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
-        check(track.state == AudioTrack.STATE_INITIALIZED) { "AudioTrack not initialized" }
-        preferSpeaker(track)
-        track.setVolume(gain.coerceIn(0f, 1f))
-        track.play()
-        audioTrack = track
-        trackRate = RATE
         trackGain = gain.coerceIn(0f, 1f)
+        ensurePlaybackTrack(PARADEE_RATE)
 
         rec.startRecording()
         if (splitBluetoothAudio) println("Bluetooth test input type=${rec.routedDevice?.type}")
@@ -561,6 +540,7 @@ object LoopAndroid {
     }
 
     private fun startTurnProcessing(pcm: ByteArray, finalText: String?, cloud: AssemblyStream?) {
+        val captureEnd = SystemClock.elapsedRealtime()
         processingTurn = true
         cancelTurn = false
         activeTurnCloud = cloud
@@ -568,7 +548,7 @@ object LoopAndroid {
         state = LoopState.THINKING
         Thread {
             try {
-                processTurn(pcm, finalText, cloud)
+                processTurn(pcm, finalText, cloud, captureEnd)
             } catch (e: Exception) {
                 println("turn processing error: $e")
                 state = LoopState.LISTENING
@@ -579,13 +559,14 @@ object LoopAndroid {
         }.apply { isDaemon = true; start() }
     }
 
-    private fun processTurn(pcm: ByteArray, finalText: String?, cloud: AssemblyStream?) {
+    private fun processTurn(pcm: ByteArray, finalText: String?, cloud: AssemblyStream?, captureEnd: Long) {
         // Pre-ASR marginal-capture gate (pure logic in LoopRunner.kt): reject
         // noise-floor crossings BEFORE any HTTP POST so the offline ASR never
         // fabricates transcripts from marginal audio (see calibration block).
         val frameRms = MarginalCaptureGate.frameRmsFromPcm(pcm, FRAME_BYTES)
         val stats = MarginalCaptureGate.stats(frameRms)
         val cloudFinal = cloud?.final()
+        val asrWaitMs = SystemClock.elapsedRealtime() - captureEnd
         if (cancelTurn) return
         if (MarginalCaptureGate.decideTurn(frameRms, cloudFinal?.transcript ?: finalText, cloudFinal != null) == CaptureGateDecision.REJECTED) {
             println("REJECT_MARGINAL peak=${fmtRms(stats.peak)} " +
@@ -599,6 +580,7 @@ object LoopAndroid {
                 "dur=${stats.durationMs} decision=POSTED")
         println("ASR turn source=${if (cloudFinal == null) "local" else "assemblyai-streaming"}")
         val wav = pcmToWav(pcm, cloudFinal?.ticket)
+        val requestStart = SystemClock.elapsedRealtime()
         val resp = postTurn(wav) ?: run {
             state = LoopState.LISTENING
             return
@@ -607,6 +589,7 @@ object LoopAndroid {
             state = LoopState.LISTENING
             return
         }
+        val requestMs = SystemClock.elapsedRealtime() - requestStart
         val (rate, audio) = try {
             parseReplyWav(resp)
         } catch (e: IllegalArgumentException) {
@@ -629,7 +612,7 @@ object LoopAndroid {
             playbackOnset.reset()
             playbackPreRoll.clear()
             state = LoopState.SPEAKING
-            playFrom(0L)
+            playFrom(0L, captureEnd, asrWaitMs, requestMs)
         } else {
             state = LoopState.LISTENING
         }
@@ -802,7 +785,7 @@ object LoopAndroid {
         state = LoopState.LISTENING
     }
 
-    private fun playFrom(offsetMs: Long) {
+    private fun playFrom(offsetMs: Long, captureEnd: Long? = null, asrWaitMs: Long = 0, requestMs: Long = 0) {
         playbackInterrupted = false
         playbackCut = false
         val byteOffset = (offsetMs * replyRate / 1000 * 2).toInt().coerceIn(0, replyPcm.size)
@@ -829,6 +812,10 @@ object LoopAndroid {
                         println("playback WRITE_FAILED result=$written offset=$pos")
                         cutPlayback()
                         return@Thread
+                    }
+                    if (pos == 0 && captureEnd != null) {
+                        val firstWriteMs = SystemClock.elapsedRealtime() - captureEnd
+                        println("VOICE_TIMING capture_end_to_first_write_ms=$firstWriteMs asr_wait_ms=$asrWaitMs edge_request_ms=$requestMs")
                     }
                     if (splitBluetoothAudio && pos == 0) {
                         println("Bluetooth test routes input=${audioRecord?.routedDevice?.type} output=${audioTrack?.routedDevice?.type}")

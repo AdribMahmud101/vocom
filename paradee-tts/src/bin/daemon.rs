@@ -126,12 +126,17 @@ impl Synth {
     }
 }
 
-fn parse_args() -> Result<(String, String, String, String, usize), String> {
+enum Output {
+    Socket(String),
+    WaveFile(String),
+}
+
+fn parse_args() -> Result<(String, String, String, Output, usize), String> {
     let args: Vec<String> = std::env::args().collect();
     let mut model = None;
     let mut config = None;
     let mut g2p_dir = None;
-    let mut sock = None;
+    let mut output = None;
     let mut threads: usize = 4;
     let mut i = 1;
     while i < args.len() {
@@ -139,7 +144,12 @@ fn parse_args() -> Result<(String, String, String, String, usize), String> {
             "--model" => { model = Some(args.get(i + 1).ok_or("--model needs value")?.clone()); i += 2; }
             "--config" => { config = Some(args.get(i + 1).ok_or("--config needs value")?.clone()); i += 2; }
             "--g2p" => { g2p_dir = Some(args.get(i + 1).ok_or("--g2p needs value")?.clone()); i += 2; }
-            "--sock" => { sock = Some(args.get(i + 1).ok_or("--sock needs value")?.clone()); i += 2; }
+            "--sock" | "--output" => {
+                if output.is_some() { return Err("choose exactly one of --sock and --output".into()); }
+                let path = args.get(i + 1).ok_or("missing output path")?.clone();
+                output = Some(if args[i] == "--sock" { Output::Socket(path) } else { Output::WaveFile(path) });
+                i += 2;
+            }
             "--threads" => { threads = args.get(i + 1).ok_or("--threads needs value")?.parse().map_err(|_| "bad --threads")?; i += 2; }
             other => return Err(format!("unknown arg {other}")),
         }
@@ -148,13 +158,13 @@ fn parse_args() -> Result<(String, String, String, String, usize), String> {
         model.ok_or("missing --model")?,
         config.ok_or("missing --config")?,
         g2p_dir.ok_or("missing --g2p")?,
-        sock.ok_or("missing --sock")?,
+        output.ok_or("missing --sock or --output")?,
         threads,
     ))
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (model, config, g2p_dir, sock, threads) = parse_args().map_err(|e| format!("args: {e}"))?;
+    let (model, config, g2p_dir, output, threads) = parse_args().map_err(|e| format!("args: {e}"))?;
     let t0 = Instant::now();
 
     let env = ort::init()
@@ -173,17 +183,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         paradee_tts::G2pModel::new(&env, &g2p_onnx, &data, false, threads)
             .map_err(|e| format!("g2p US: {e}"))?,
     );
+    let vocab = paradee_tts::load_vocab(&config).map_err(|e| format!("vocab: {e}"))?;
+    let mut synth = Synth::new(&env, &model, vocab, threads).map_err(|e| format!("synth: {e}"))?;
+    let us_g2p = paradee_tts::EnglishG2p::new(us_model, false);
+
+    let sock = match output {
+        Output::WaveFile(path) => {
+            let mut text = String::new();
+            std::io::stdin().read_to_string(&mut text)?;
+            render(&text, &us_g2p, &mut synth, 0, 1.0, &path)?;
+            return Ok(());
+        }
+        Output::Socket(path) => path,
+    };
     let gb_model = Arc::new(
         paradee_tts::G2pModel::new(&env, &g2p_onnx, &data, true, threads)
             .map_err(|e| format!("g2p GB: {e}"))?,
     );
-
-    let vocab = paradee_tts::load_vocab(&config).map_err(|e| format!("vocab: {e}"))?;
-    let mut synth = Synth::new(&env, &model, vocab, threads).map_err(|e| format!("synth: {e}"))?;
-
-    // Resident G2P engines (lexicon + rules parsed once).
-    let us_g2p = paradee_tts::EnglishG2p::new(us_model.clone(), false);
-    let gb_g2p = paradee_tts::EnglishG2p::new(gb_model.clone(), true);
+    let gb_g2p = paradee_tts::EnglishG2p::new(gb_model, true);
 
     eprintln!(
         "[daemon] ready model={model} config={config} g2p={g2p_dir} sock={sock} threads={threads} load_ms={:.1}",
@@ -236,38 +253,31 @@ fn handle(stream: &mut std::os::unix::net::UnixStream, us_g2p: &paradee_tts::Eng
     let british = is_british(voice_name);
     let g2p = if british { gb_g2p } else { us_g2p };
 
-    // G2P (chunked, per-sentence like Paradee._chunks).
-    let t_g2p = Instant::now();
-    let chunks = paradee_tts::chunk_phonemes(&text, |sent| g2p.phonemize(sent));
-    let g2p_ms = t_g2p.elapsed().as_secs_f64() * 1000.0;
-    let chunks = match chunks {
-        Ok(c) => c,
-        Err(e) => {
-            let _ = stream.write_all(format!("ERR g2p: {e}\n").as_bytes());
-            return;
+    match render(&text, g2p, synth, voice, speed, out_path) {
+        Ok((g2p_ms, synth_ms)) => {
+            let wall_ms = wall0.elapsed().as_secs_f64() * 1000.0;
+            let _ = writeln!(stream, "OK {g2p_ms:.3} {synth_ms:.3} {wall_ms:.3}");
         }
-    };
+        Err(e) => { let _ = writeln!(stream, "ERR {e}"); }
+    }
+    let _ = stream.flush();
+}
+
+fn render(text: &str, g2p: &paradee_tts::EnglishG2p, synth: &mut Synth, voice: i64, speed: f32,
+          output: &str) -> Result<(f64, f64), String> {
+    let t_g2p = Instant::now();
+    let chunks = paradee_tts::chunk_phonemes(text, |sent| g2p.phonemize(sent))
+        .map_err(|e| format!("g2p: {e}"))?;
+    let g2p_ms = t_g2p.elapsed().as_secs_f64() * 1000.0;
     if chunks.is_empty() {
-        let _ = stream.write_all(b"ERR empty phonemes\n");
-        return;
+        return Err("empty phonemes".into());
     }
 
     // Synthesis.
     let t_synth = Instant::now();
-    let samples = match synth.synthesize(&chunks, voice, speed) {
-        Ok(s) => s,
-        Err(e) => {
-            let _ = stream.write_all(format!("ERR synth: {e}\n").as_bytes());
-            return;
-        }
-    };
+    let samples = synth.synthesize(&chunks, voice, speed).map_err(|e| format!("synth: {e}"))?;
     let synth_ms = t_synth.elapsed().as_secs_f64() * 1000.0;
 
-    if let Err(e) = write_wav(out_path, &samples) {
-        let _ = stream.write_all(format!("ERR wav: {e}\n").as_bytes());
-        return;
-    }
-    let wall_ms = wall0.elapsed().as_secs_f64() * 1000.0;
-    let _ = stream.write_all(format!("OK {g2p_ms:.3} {synth_ms:.3} {wall_ms:.3}\n").as_bytes());
-    let _ = stream.flush();
+    write_wav(output, &samples).map_err(|e| format!("wav: {e}"))?;
+    Ok((g2p_ms, synth_ms))
 }

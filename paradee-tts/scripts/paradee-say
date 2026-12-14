@@ -1,0 +1,16 @@
+#!/system/bin/sh
+set -eu
+umask 077
+base=/data/adb/paradee-say
+if [ "$#" -ne 1 ] || [ -z "$1" ] || [ "${#1}" -gt 256 ]; then
+    echo 'Usage: paradee-say "Short text to speak"' >&2
+    exit 2
+fi
+exec 3>"$base/play.lock"
+flock -n 0 <&3 || exit 75
+work=$(mktemp -d "$base/say.XXXXXX")
+trap 'rm -f "$work/speech.wav"; rmdir "$work"' EXIT
+printf '%s\n' "$1" | ORT_DYLIB_PATH="$base/lib/libonnxruntime.so" LD_LIBRARY_PATH="$base/lib" \
+    timeout 15 "$base/paradee-synth" --model "$base/paradee_int8.onnx" --config "$base/config.json" \
+        --g2p "$base" --threads 2 --output "$work/speech.wav"
+CLASSPATH="$base/playback.dex" timeout 20 app_process /system/bin ParadeePlayback "$work/speech.wav"
