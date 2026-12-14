@@ -2,12 +2,24 @@
 
 use crate::error::Result;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 /// Cancellation token threaded through every long-running call: LLM
 /// generation, TTS synthesis, tool execution (SPEC.md §3.6).
+///
+/// Internally shared via `Arc` so clones observe the same cancelled flag
+/// (hosts obtain a clone to cancel an in-flight turn).
 #[derive(Default, Debug)]
 pub struct CancelToken {
-    cancelled: AtomicBool,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Clone for CancelToken {
+    fn clone(&self) -> Self {
+        Self {
+            cancelled: Arc::clone(&self.cancelled),
+        }
+    }
 }
 
 impl CancelToken {

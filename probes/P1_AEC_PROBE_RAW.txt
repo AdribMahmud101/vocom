@@ -1,0 +1,32 @@
+=== P1 PLATFORM-AEC PROBE: com.vocom.HeadlessVoiceAec (Kotlin) ===
+device=OnePlus11/eb3cea7b mode=headless runtime=app_process(root)
+AVAILABILITY AcousticEchoCanceler.isAvailable()=true
+AVAILABILITY NoiseSuppressor.isAvailable()=true
+WAV path=/data/local/tmp/vocom-edge-tts/test.wav pcmBytes=208896 durationMs=2368
+--- PHASE BASELINE (3000 ms ambient, NO playback, NO effects) ---
+EFFECTS attach=false sessionId=217 source=1 (no AudioEffect on this session)
+CAPTURE elapsedMs=3028 bytes=262836
+STATS BASELINE frames=149 samples=131418 avgRms=0.037000 peakRms=0.086184 overallRms=0.040926
+--- PHASE NO_AEC (8000 ms playback loopback, NO effects) ---
+EFFECTS attach=false sessionId=225 source=1 (no AudioEffect on this session)
+PLAYBACK trackBufBytes=208896 minBufBytes=7072 streamMusicVolume=max(160, set via cmd)
+PLAYER loops=3 fileDurMs=2368 pcmBytes=208896
+CAPTURE elapsedMs=8003 bytes=700308
+STATS NO_AEC frames=397 samples=350154 avgRms=0.152541 peakRms=0.468157 overallRms=0.205956
+--- PHASE AEC_ON (8000 ms playback loopback, AEC+NS attached) ---
+EFFECTS attach=true sessionId=241 source=1 aecCreated=true aecSetEnabled=0 aecEnabled=true aecHasControl=true nsCreated=true nsSetEnabled=0 nsEnabled=true nsHasControl=true
+PLAYBACK trackBufBytes=208896 minBufBytes=7072 streamMusicVolume=max(160, set via cmd)
+PLAYER loops=3 fileDurMs=2368 pcmBytes=208896
+CAPTURE elapsedMs=8016 bytes=700308
+STATS AEC_ON frames=397 samples=350154 avgRms=0.150989 peakRms=0.484275 overallRms=0.205914
+--- PHASE DIAG_VC_AEC (diagnostic: VOICE_COMMUNICATION source, AEC+NS enabled) ---
+EFFECTS attach=true sessionId=257 source=7 aecCreated=true aecSetEnabled=0 aecEnabled=true aecHasControl=true nsCreated=true nsSetEnabled=0 nsEnabled=true nsHasControl=true
+PLAYBACK trackBufBytes=208896 minBufBytes=7072 streamMusicVolume=max(160, set via cmd)
+PLAYER loops=3 fileDurMs=2368 pcmBytes=208896
+CAPTURE elapsedMs=8003 bytes=696780
+STATS DIAG_VC_AEC frames=395 samples=348390 avgRms=0.009972 peakRms=0.448106 overallRms=0.042075
+--- GATE ---
+GATE_INPUT aecAvailable=true nsAvailable=true effectsCreated=true
+GATE_INPUT noAecAvgRms=0.152541 aecOnAvgRms=0.150989 gateMax=0.020000
+GATE_RESULT FAIL
+=== END PROBE ===

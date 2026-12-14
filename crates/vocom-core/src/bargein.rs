@@ -49,6 +49,20 @@ impl BargeinTracker {
         }
     }
 
+    /// Reset tracker state (e.g. on entering a new turn / Thinking).
+    pub fn reset(&mut self) {
+        self.paused = false;
+        self.loud_ms = 0;
+        self.paused_ms = 0;
+    }
+
+    /// Context-preservation helper exposed as an associated function so callers
+    /// can write `BargeinTracker::truncate_played_text(text, ratio)` (SPEC.md
+    /// §3.3). Delegates to the free function.
+    pub fn truncate_played_text(text: &str, played_ratio: f64) -> String {
+        truncate_played_text(text, played_ratio)
+    }
+
     /// One frame per call while Speaking/PausedSpeaking. `active` is the
     /// post-AEC VAD opinion for that frame.
     pub fn feed(&mut self, frame_ms: u32, active: bool) -> BargeinDecision {

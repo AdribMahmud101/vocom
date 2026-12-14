@@ -10,10 +10,27 @@
 //! * flush   : `pause() + flush()` — the mechanical barge-in stop, must land
 //!   inside the <150 ms budget (P3 gate measures this).
 //! * clock   : the host reports `played_ms` to the pipeline every frame for
-//!   barge-in truncation math.
+//!   barge-in truncation math (the frozen `AudioHost` trait has no clock
+//!   method, so concrete hosts expose `played_ms()` as an inherent method).
 //!
-//! P2 implements `JniAudioHost` against the existing Java service;
-//! P5 adds `CpalHost` for Linux.
+//! The Linux host ([`CpalAudioHost`]) mirrors this with two cpal/ALSA streams:
+//! capture runs continuously while playback drains a queue; barge-in clears
+//! the queue and pauses the output stream. See [`AudioConfig`] for the
+//! JSON-driven `audio: { rate, frame_ms, platform_aec }` settings.
+
+mod config;
+
+pub use config::AudioConfig;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::CpalAudioHost;
+
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+pub use android::JniAudioHost;
 
 use vocom_core::{AudioHost, Result};
 

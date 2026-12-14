@@ -6,3 +6,4 @@ description = "Echo-canceller backends: platform HW, software AEC3, neural slot 
 
 [dependencies]
 vocom-core = { path = "../vocom-core" }
+libc = "0.2"

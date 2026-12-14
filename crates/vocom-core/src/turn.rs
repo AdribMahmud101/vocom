@@ -89,6 +89,17 @@ impl AdaptiveVad {
         let r = Self::rms(pcm);
         r > (self.cfg.speech_factor * self.noise).max(self.cfg.speech_floor)
     }
+
+    /// Silence threshold used by the proven quiet-gate re-arm:
+    /// `max(0.02, noise * 3)` (PROVEN_CONTRACT.md).
+    pub fn silence_threshold(&self) -> f64 {
+        (self.cfg.silence_factor * self.noise).max(0.02)
+    }
+
+    /// True if the frame's RMS is below the quiet-gate threshold.
+    pub fn is_quiet(&self, pcm: &[i16]) -> bool {
+        Self::rms(pcm) < self.silence_threshold()
+    }
 }
 
 impl Vad for AdaptiveVad {
